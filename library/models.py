@@ -1,5 +1,8 @@
 from django.db import models
 from django.contrib.auth.models import User
+from django.utils import timezone
+from datetime import timedelta
+from django.core.exceptions import ValidationError
 
 class Author(models.Model):
     first_name = models.CharField(max_length=100)
@@ -34,6 +37,12 @@ class Member(models.Model):
 
     def __str__(self):
         return self.user.username
+    
+def validate_due_date(date):
+    if date < timezone.now().date():
+        raise ValidationError("Due date cannot be in the past.")
+    return date
+
 
 class Loan(models.Model):
     book = models.ForeignKey(Book, related_name='loans', on_delete=models.CASCADE)
@@ -41,6 +50,8 @@ class Loan(models.Model):
     loan_date = models.DateField(auto_now_add=True)
     return_date = models.DateField(null=True, blank=True)
     is_returned = models.BooleanField(default=False)
+    due_date = models.DateField(default=timezone.now().date() + timedelta(days=14), validators=[validate_due_date])
+
 
     def __str__(self):
         return f"{self.book.title} loaned to {self.member.user.username}"

@@ -1,10 +1,11 @@
 from rest_framework import viewsets, status
 from rest_framework.response import Response
 from .models import Author, Book, Member, Loan
-from .serializers import AuthorSerializer, BookSerializer, MemberSerializer, LoanSerializer
+from .serializers import AuthorSerializer, BookSerializer, MemberSerializer, LoanSerializer, ExtendDueDateSerializer
 from rest_framework.decorators import action
 from django.utils import timezone
 from .tasks import send_loan_notification
+from datetime import timedelta
 
 class AuthorViewSet(viewsets.ModelViewSet):
     queryset = Author.objects.all()
@@ -13,6 +14,10 @@ class AuthorViewSet(viewsets.ModelViewSet):
 class BookViewSet(viewsets.ModelViewSet):
     queryset = Book.objects.all()
     serializer_class = BookSerializer
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        return qs.select_related("author")
 
     @action(detail=True, methods=['post'])
     def loan(self, request, pk=None):
@@ -49,6 +54,37 @@ class MemberViewSet(viewsets.ModelViewSet):
     queryset = Member.objects.all()
     serializer_class = MemberSerializer
 
+    @action(detail=False, methods=['get'])
+    def top_members(self, request):
+        # top = Members.objects.
+        pass
+
 class LoanViewSet(viewsets.ModelViewSet):
     queryset = Loan.objects.all()
     serializer_class = LoanSerializer
+
+    @action(detail=True, methods=['post'])
+    def extend_due_date(self, request, pk=None):
+        loan = self.get_object()
+
+        if loan.is_returned:
+            return Response({'error': 'Loan already returned.'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        serializer = ExtendDueDateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        
+        new_due_date = loan.due_date + timedelta(days=serializer.validated_data["additional_days"])
+
+        if new_due_date < timezone.now().date():
+            return Response({'error': 'Due date cannot be in the past.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        loan.due_date = new_due_date
+        loan.save(updated_fields=["due_date"])
+
+        return Response({'status': 'Loan date extended'}, status=status.HTTP_200_OK)
+     
+
+
+
+
+
